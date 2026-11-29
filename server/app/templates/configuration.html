@@ -24,10 +24,10 @@
   <td><select name="r_type" aria-label="Action">{% for t in ("pass", "block", "reject") %}<option{% if r.type == t %} selected{% endif %}>{{ t }}</option>{% endfor %}</select></td>
   <td><select name="r_ipprotocol" aria-label="IP version">{% for v, l in (("inet", "IPv4"), ("inet6", "IPv6"), ("inet46", "IPv4+6")) %}<option value="{{ v }}"{% if r.ipprotocol == v %} selected{% endif %}>{{ l }}</option>{% endfor %}</select></td>
   <td><select name="r_protocol" aria-label="Protocol">{% for p in rule_protocols %}<option{% if r.protocol == p %} selected{% endif %}>{{ p }}</option>{% endfor %}</select></td>
-  <td><input name="r_src" value="{{ r.src }}" placeholder="any" title="{{ endpoint_hint() }}" aria-label="Source"></td>
-  <td><input name="r_srcport" value="{{ r.srcport }}" size="6" placeholder="any" aria-label="Source port"></td>
-  <td><input name="r_dst" value="{{ r.dst }}" placeholder="any" title="{{ endpoint_hint() }}" aria-label="Destination"></td>
-  <td><input name="r_dstport" value="{{ r.dstport }}" size="6" placeholder="any" aria-label="Destination port"></td>
+  <td><input name="r_src" value="{{ r.src }}" placeholder="any" list="pick-endpoint" autocomplete="off" title="{{ endpoint_hint() }}" aria-label="Source"></td>
+  <td><input name="r_srcport" value="{{ r.srcport }}" size="6" placeholder="any" list="pick-port" autocomplete="off" aria-label="Source port"></td>
+  <td><input name="r_dst" value="{{ r.dst }}" placeholder="any" list="pick-endpoint" autocomplete="off" title="{{ endpoint_hint() }}" aria-label="Destination"></td>
+  <td><input name="r_dstport" value="{{ r.dstport }}" size="6" placeholder="any" list="pick-port" autocomplete="off" aria-label="Destination port"></td>
   <td><input name="r_descr" value="{{ r.descr }}" aria-label="Description"></td>
   <td class="center"><input type="checkbox" name="r_log" value="{{ key }}"{% if r.log %} checked{% endif %} aria-label="Log"></td>
   <td class="center"><input type="checkbox" name="r_disabled" value="{{ key }}"{% if r.disabled %} checked{% endif %} aria-label="Disabled"></td>
@@ -39,11 +39,11 @@
 <tr>
   <td><input type="hidden" name="n_row" value="{{ key }}"><input name="n_interface" value="{{ r.interface or 'wan' }}" list="ifaces" size="6" aria-label="Interface"></td>
   <td><select name="n_protocol" aria-label="Protocol">{% for p in nat_protocols %}<option{% if r.protocol == p %} selected{% endif %}>{{ p }}</option>{% endfor %}</select></td>
-  <td><input name="n_src" value="{{ r.src }}" placeholder="any" title="{{ endpoint_hint() }}" aria-label="Source"></td>
-  <td><input name="n_dst" value="{{ r.dst or 'wan address' }}" title="{{ endpoint_hint() }}" aria-label="Destination"></td>
-  <td><input name="n_dstport" value="{{ r.dstport }}" size="7" placeholder="443" aria-label="External port"></td>
-  <td><input name="n_target" value="{{ r.target }}" size="12" placeholder="192.168.1.10" aria-label="Internal address"></td>
-  <td><input name="n_localport" value="{{ r.localport }}" size="7" placeholder="same" aria-label="Internal port"></td>
+  <td><input name="n_src" value="{{ r.src }}" placeholder="any" list="pick-endpoint" autocomplete="off" title="{{ endpoint_hint() }}" aria-label="Source"></td>
+  <td><input name="n_dst" value="{{ r.dst or 'wan address' }}" list="pick-endpoint" autocomplete="off" title="{{ endpoint_hint() }}" aria-label="Destination"></td>
+  <td><input name="n_dstport" value="{{ r.dstport }}" size="7" placeholder="443" list="pick-port" autocomplete="off" aria-label="External port"></td>
+  <td><input name="n_target" value="{{ r.target }}" size="12" placeholder="192.168.1.10" list="pick-host" autocomplete="off" aria-label="Internal address"></td>
+  <td><input name="n_localport" value="{{ r.localport }}" size="7" placeholder="same" list="pick-port" autocomplete="off" aria-label="Internal port"></td>
   <td><input name="n_descr" value="{{ r.descr }}" aria-label="Description"></td>
   <td class="center"><input type="checkbox" name="n_disabled" value="{{ key }}"{% if r.disabled %} checked{% endif %} aria-label="Disabled"></td>
   <td><button type="button" class="small" data-remove-row title="Remove">&times;</button></td>
@@ -64,6 +64,12 @@
   </section>
 
   <datalist id="ifaces">{% for i in interfaces %}<option value="{{ i }}">{% endfor %}</datalist>
+  {% if alias_choices is defined %}
+  {# Type-ahead lists: pick an alias (from alias configurations and the firewalls) or keep typing an address or port. #}
+  <datalist id="pick-endpoint">{% for v, l in endpoint_specials %}<option value="{{ v }}" label="{{ l }}">{% endfor %}{% for a in alias_choices if a.type in ("host", "network", "url", "urltable") %}<option value="{{ a.name }}" label="{{ a.type }} alias, {{ a.where }}{% if a.descr %}: {{ a.descr }}{% endif %}">{% endfor %}</datalist>
+  <datalist id="pick-host">{% for a in alias_choices if a.type == "host" %}<option value="{{ a.name }}" label="host alias, {{ a.where }}{% if a.descr %}: {{ a.descr }}{% endif %}">{% endfor %}</datalist>
+  <datalist id="pick-port">{% for a in alias_choices if a.type in ("port", "url_ports", "urltable_ports") %}<option value="{{ a.name }}" label="port alias, {{ a.where }}{% if a.descr %}: {{ a.descr }}{% endif %}">{% endfor %}</datalist>
+  {% endif %}
 
   {% if ptype.value == "aliases" %}
   <section class="card">

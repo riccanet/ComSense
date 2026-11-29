@@ -18,7 +18,7 @@ from sqlalchemy.orm import Session
 
 from ..audit import audit
 from ..config import Settings
-from . import configedit, neighbors
+from . import aliasref, configedit, neighbors
 from ..models import (
     Alert,
     ApiKey,
@@ -341,9 +341,10 @@ def add_port_forward(db: Session, settings: Settings, who: Principal, firewall_i
                      ip: str = "") -> dict[str, Any]:
     """Add one port forward (operator). The firewall applies it under probation, as from the console."""
     who.require(Role.operator)
-    device, _, _, names = _config(db, settings, firewall_id)
+    device, _, summary, names = _config(db, settings, firewall_id)
     try:
         rule = port_forward_rule(_nat_fields(fields, names))
+        aliasref.check_references([rule], summary.get("aliases") or [], "on this firewall")
     except PolicyError as exc:
         raise ApiError(400, str(exc)) from exc
     return _queue_nat(db, settings, who, device, TaskType.nat_add, {"rule": rule},
@@ -363,6 +364,7 @@ def edit_port_forward(db: Session, settings: Settings, who: Principal, firewall_
     merged.update(_nat_fields(fields, names))
     try:
         rule = port_forward_rule(merged)
+        aliasref.check_references([rule], summary.get("aliases") or [], "on this firewall")
     except PolicyError as exc:
         raise ApiError(400, str(exc)) from exc
     return _queue_nat(db, settings, who, device, TaskType.nat_edit, {"fingerprint": forward_id, "rule": rule},

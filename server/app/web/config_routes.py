@@ -24,7 +24,7 @@ from ..audit import audit
 from ..config import Settings, get_settings
 from ..db import get_db
 from ..models import Device, DeviceGroup, Organization, Policy, PolicyAssignment, PolicyType, Role, User, utcnow
-from ..services import apiops, geoip, opennat
+from ..services import aliasref, apiops, geoip, opennat
 from ..services.configview import current_backup
 from ..services.policies import (
     ALIAS_FORM_TYPES,
@@ -214,6 +214,29 @@ def _interfaces(db: Session) -> list[str]:
     return sorted(names, key=lambda n: (n not in ("wan", "lan"), n != "wan", n))
 
 
+RULE_TYPES = (PolicyType.firewall_rules, PolicyType.port_forward)
+
+
+def _alias_scope(db: Session, policy: Policy | None) -> list[Device] | None:
+    """The firewalls whose aliases a configuration may use: those it is assigned to, else every firewall."""
+    if policy is None:
+        return None
+    assigned = [d for d, _ in _targets(db, policy)]
+    return assigned or None
+
+
+def _check_aliases(settings: Settings, db: Session, policy: Policy | None, ptype: PolicyType,
+                   content: dict[str, Any]) -> None:
+    """Every alias the rules name must exist in an alias configuration or on a firewall (raises PolicyError)."""
+    if ptype not in RULE_TYPES:
+        return
+    scope = _alias_scope(db, policy)
+    known = aliasref.fleet_aliases(settings, db, scope)
+    where = "on the firewalls it is assigned to or in an alias configuration" if scope else \
+        "on any firewall or in an alias configuration"
+    aliasref.check_references(content.get("rules") or [], known, where)
+
+
 def _get_policy(db: Session, policy_id: int) -> Policy:
     policy = db.get(Policy, policy_id)
     if policy is None:
@@ -238,6 +261,11 @@ def _editor(request: Request, settings: Settings, db: Session, policy: Policy | 
         alias_types=ALIAS_FORM_TYPES, rule_protocols=RULE_PROTOCOLS, nat_protocols=NAT_PROTOCOLS,
         advanced_types=[t for t in PolicyType if t not in FORM_TYPES],
     )
+    if ptype in RULE_TYPES:
+        ctx.update(alias_choices=aliasref.fleet_aliases(settings, db, _alias_scope(db, policy)),
+                   endpoint_specials=[("any", "Any address"), ("this firewall", "Any address of the firewall")]
+                   + [(f"{i} {k}", f"{i.upper()} {'subnet' if k == 'net' else 'address'}")
+                      for i in ctx["interfaces"] for k in ("address", "net")])
     if ptype == PolicyType.geoip:
         ctx.update(geoip_regions={k: v[0] for k, v in geoip.REGIONS.items()},
                    geoip_alias=geoip.alias_name(content.get("permit")) if content.get("permit") in geoip.REGIONS else "",
@@ -406,6 +434,7 @@ async def configuration_create(request: Request, settings: Settings = Depends(ge
         if ptype == PolicyType.geoip:
             content = geoip.protect_key(content, None, settings.secret_key)
         validate_policy(ptype, content)
+        _check_aliases(settings, db, None, ptype, content)
     except PolicyError as exc:
         flash(request, str(exc), "error")
         return _editor(request, settings, db, None, ptype, content or {}, status_code=400, name=name,
@@ -442,6 +471,7 @@ async def configuration_update(policy_id: int, request: Request, settings: Setti
         if policy.type == PolicyType.geoip:
             content = geoip.protect_key(content, policy.content, settings.secret_key)
         validate_policy(policy.type, content)
+        _check_aliases(settings, db, policy, policy.type, content)
     except PolicyError as exc:
         flash(request, str(exc), "error")
         return redirect(f"/configurations/{policy_id}")

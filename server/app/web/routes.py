@@ -58,7 +58,7 @@ from ..services.appsettings import agent_tls_names, effective_agent_url, format_
 from ..services import neighbors as neighbors_svc
 from ..services.bulk import BULK_ACTIONS, available_actions, check_now, run_bulk, target_devices, update_agent
 from ..services.backups import BackupError, delete_backup_file, load_backup
-from ..services import configedit
+from ..services import aliasref, configedit
 from ..services import vpn as vpn_svc
 from ..services.logview import BUILTIN_RULES, LINE_CHOICES, LOGS, TABS, parse_filter_line, parse_line, tab_of
 from ..services.configview import config_summary, current_backup, is_system_alias, redact
@@ -647,6 +647,10 @@ def device_configuration(
         rule_tab=tab,
         rules=[r for r in summary["rules"] if r["tab"] == tab],
         interface_names={i["id"]: i["name"] for i in summary.get("interfaces", [])},
+        # Type-ahead lists for the port forward form: the firewall's aliases and the special endpoints.
+        alias_choices=sorted(({"name": a["name"], "type": a.get("type") or "host", "descr": a.get("descr") or ""}
+                              for a in summary["aliases"] if a.get("name")), key=lambda a: a["name"].lower()),
+        endpoint_specials=_endpoint_specials(summary.get("interfaces") or []),
         package_tasks={t.payload.get("package"): t.type for t in queued_packages},
         alias_adding=[t.payload.get("alias", {}) for t in queued if t.type == TaskType.alias_add],
         alias_queued={t.payload.get("alias", {}).get("name") if t.type == TaskType.alias_edit else t.payload.get("name"):
@@ -884,10 +888,25 @@ def _queue_change(request: Request, db: Session, settings: Settings, device: Dev
     return redirect(back)
 
 
-def _port_forward_from_form(form) -> dict[str, Any]:
-    """One port forward from the add or edit form on the firewall's page (raises PolicyError)."""
-    return port_forward_rule({k: form.get(k) for k in ("interface", "protocol", "src", "srcport", "dst", "dstport",
+def _endpoint_specials(interfaces: list[dict[str, Any]]) -> list[tuple[str, str]]:
+    """(value, label) for the source / destination list: any, this firewall, each interface's address and net."""
+    out = [("any", "Any address"), ("this firewall", "Any address of this firewall")]
+    for i in interfaces or [{"id": "wan", "name": "WAN"}, {"id": "lan", "name": "LAN"}]:
+        out += [(f"{i['id']} address", f"{i['name']} address"), (f"{i['id']} net", f"{i['name']} subnet")]
+    return out
+
+
+def _port_forward_from_form(form, settings: Settings | None = None, db: Session | None = None,
+                            device: Device | None = None) -> dict[str, Any]:
+    """One port forward from the add or edit form on the firewall's page (raises PolicyError). With the
+    firewall, every alias it names must exist there (a misspelt one would stop pfSense loading its rules)."""
+    rule = port_forward_rule({k: form.get(k) for k in ("interface", "protocol", "src", "srcport", "dst", "dstport",
                                                        "target", "localport", "descr", "disabled")})
+    if device is not None:
+        known = aliasref.device_aliases(settings, db, device)
+        if known is not None:
+            aliasref.check_references([rule], known, "on this firewall")
+    return rule
 
 
 def _nat_form_values(form) -> dict[str, Any]:
@@ -911,7 +930,7 @@ async def device_nat_add(device_id: str, request: Request, settings: Settings = 
     device = _get_device(db, device_id)
     form = await request.form()
     try:
-        rule = _port_forward_from_form(form)
+        rule = _port_forward_from_form(form, settings, db, device)
     except PolicyError as exc:
         _form_error(request, "nat:add", str(exc), _nat_form_values(form))
         return redirect(f"/devices/{device_id}/configuration#nat-add")
@@ -929,7 +948,7 @@ async def device_nat_edit(device_id: str, request: Request, settings: Settings =
     if not re.fullmatch(r"[0-9a-f]{16}", fingerprint):
         raise HTTPException(400, "Invalid port forward reference")
     try:
-        rule = _port_forward_from_form(form)
+        rule = _port_forward_from_form(form, settings, db, device)
     except PolicyError as exc:
         _form_error(request, f"nat:{fingerprint}", str(exc), _nat_form_values(form))
         return redirect(f"/devices/{device_id}/configuration?edit_nat={fingerprint}#nat-edit")
