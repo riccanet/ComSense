@@ -123,6 +123,24 @@ def test_sign_in_with_a_signed_assertion(client, db, provider):
     assert db.scalar(select(AuditLog).where(AuditLog.action == "login")).detail == "mfa=sso:Entra"
 
 
+def test_username_is_filled_in_next_time(client, db, provider):
+    db.add(User(username="alice", email="alice@example.com", password_hash=hash_password("x" * 20), role=Role.operator))
+    db.commit()
+
+    def hint():
+        r = client.get(f"/sso/{provider.id}/login", follow_redirects=False)
+        return parse_qs(urlsplit(r.headers["location"]).query).get("login_hint")
+
+    assert hint() is None
+    finish(client, provider.id, make_response(provider.id, start(client, provider.id)))
+    client.post("/logout", data={"csrf_token": csrf_from(client.get("/account").text)})
+    assert not signed_in(client)
+    assert hint() == ["alice@example.com"]
+    provider.kind = "duo"
+    db.commit()
+    assert hint() is None
+
+
 def test_signed_response_and_metadata_import(client, db):
     metadata = f"""<md:EntityDescriptor xmlns:md="urn:oasis:names:tc:SAML:2.0:metadata" entityID="{IDP}">
       <md:IDPSSODescriptor protocolSupportEnumeration="urn:oasis:names:tc:SAML:2.0:protocol">
