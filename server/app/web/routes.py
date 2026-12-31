@@ -4,6 +4,7 @@ import hashlib
 import json
 import re
 import secrets
+import time
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
@@ -318,7 +319,7 @@ def login(
 def complete_login(request: Request, db: Session, user: User, method: str = "") -> RedirectResponse:
     """Sign the user in (after the password and, if they use one, the second factor)."""
     request.session.clear()
-    request.session.update(uid=user.id, pwv=user.password_hash[-16:])
+    request.session.update(uid=user.id, pwv=user.password_hash[-16:], login_at=int(time.time()))
     user.last_login_at = utcnow()
     audit(db, user.username, "login", detail=f"mfa={method}" if method else "", ip=_ip(request))
     db.commit()

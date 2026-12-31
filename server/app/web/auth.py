@@ -1,9 +1,12 @@
 """Session authentication, roles and CSRF protection for the web UI."""
 from __future__ import annotations
 
+import time
+
 from fastapi import Depends, HTTPException, Request
 from sqlalchemy.orm import Session
 
+from ..config import Settings, get_settings
 from ..db import get_db
 from ..models import Role, User
 from ..security import csrf_matches, new_csrf_token
@@ -46,10 +49,17 @@ async def verify_csrf(request: Request) -> None:
         raise HTTPException(403, "Invalid or missing CSRF token; reload the page and try again")
 
 
-def current_user(request: Request, db: Session = Depends(get_db)) -> User:
+def session_expired(session: dict, settings: Settings) -> bool:
+    """Whether the sign-in is older than CSFM_SESSION_MAX_AGE. The cookie's own age restarts on every
+    response, so on its own it would only end idle sessions."""
+    return time.time() - session.get("login_at", 0) > settings.session_max_age
+
+
+def current_user(request: Request, db: Session = Depends(get_db), settings: Settings = Depends(get_settings)) -> User:
     user_id = request.session.get("uid")
     user = db.get(User, user_id) if user_id else None
-    if user is None or not user.active or request.session.get("pwv") != user.password_hash[-16:]:
+    if (user is None or not user.active or request.session.get("pwv") != user.password_hash[-16:]
+            or session_expired(request.session, settings)):
         if user_id:
             # A stale sign-in; a half-finished one (password done, second factor pending) is kept.
             request.session.clear()

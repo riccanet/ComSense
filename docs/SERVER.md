@@ -207,7 +207,7 @@ All settings are environment variables:
 | `CSFM_TASK_RETENTION_DAYS` | 90 | Finished tasks older than this are deleted (0 keeps them forever) |
 | `CSFM_METRICS_RETENTION_DAYS` | 30 | Metric history kept |
 | `CSFM_MAX_BACKUP_BYTES` | 33554432 | Largest accepted config.xml |
-| `CSFM_SESSION_MAX_AGE` | 28800 | Web session lifetime in seconds |
+| `CSFM_SESSION_MAX_AGE` | 28800 | How long a sign-in to the web console lasts, in seconds, however active the user is |
 | `CSFM_SECURE_COOKIES` | true | Set false only for local HTTP development |
 
 Start it with `python -m app.serve` (as the provided Dockerfile and systemd unit do). Run **one process**:
