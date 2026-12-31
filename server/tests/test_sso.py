@@ -100,6 +100,7 @@ def start(client, provider_id):
     xml = zlib.decompress(base64.b64decode(q["SAMLRequest"][0]), -15)
     req = etree.fromstring(xml)
     assert req.get("AssertionConsumerServiceURL") == f"{CONSOLE}/sso/{provider_id}/acs"
+    assert req.get("ForceAuthn") == "true"  # never reuse the provider's session
     return req.get("ID")
 
 

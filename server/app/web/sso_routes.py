@@ -46,7 +46,7 @@ def sso_login(provider_id: int, request: Request, settings: Settings = Depends(g
               db: Session = Depends(get_db)):
     provider = _provider(db, provider_id, enabled_only=True)
     try:
-        url, nonce = sso.login_redirect(provider, effective_console_url(db, settings))
+        url, nonce = sso.login_redirect(provider, effective_console_url(db, settings), force_authn=True)
     except sso.SsoError as exc:
         flash(request, f"{provider.name}: {exc}", "error")
         return redirect("/login")

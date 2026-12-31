@@ -22,7 +22,7 @@ from ..services import sso as sso_svc
 from ..services.appsettings import effective_console_url
 from ..services import terminal as terminal_svc
 from ..services.tasks import TaskError, queue_task
-from .auth import flash, require, verify_csrf
+from .auth import flash, require, session_expired, verify_csrf
 from .routes import _get_device, _ip, redirect, render
 
 router = APIRouter(dependencies=[Depends(verify_csrf)])
@@ -216,7 +216,7 @@ async def terminal_socket(websocket: WebSocket, sid: str, settings: Settings = D
         await websocket.close(code=1008)
         return
     session = websocket.session
-    allowed = await asyncio.to_thread(
+    allowed = not session_expired(session, settings) and await asyncio.to_thread(
         terminal_svc.check_browser, sid, session.get("uid"), session.get("pwv"), sid in session.get(SESSION_KEY, [])
     )
     if not allowed:
