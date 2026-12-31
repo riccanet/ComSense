@@ -112,7 +112,8 @@ def device_delete_sso(
         return redirect(back)
     purpose = {"kind": "delete", "user_id": user.id, "device_id": device.id}
     try:
-        return step_up_redirect(provider, effective_console_url(db, settings), settings, purpose, device.id)
+        return step_up_redirect(provider, effective_console_url(db, settings), settings, purpose, device.id,
+                                request.session.get("sso_username", ""))
     except sso_svc.SsoError as exc:
         flash(request, f"{provider.name}: {exc}", "error")
         return redirect(back)

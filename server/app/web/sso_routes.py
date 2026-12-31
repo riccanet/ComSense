@@ -46,7 +46,8 @@ def sso_login(provider_id: int, request: Request, settings: Settings = Depends(g
               db: Session = Depends(get_db)):
     provider = _provider(db, provider_id, enabled_only=True)
     try:
-        url, nonce = sso.login_redirect(provider, effective_console_url(db, settings), force_authn=True)
+        url, nonce = sso.login_redirect(provider, effective_console_url(db, settings), force_authn=True,
+                                        username=request.cookies.get(sso.USERNAME_COOKIE, ""))
     except sso.SsoError as exc:
         flash(request, f"{provider.name}: {exc}", "error")
         return redirect("/login")
@@ -62,10 +63,10 @@ STEP_UP_PAGES = {"terminal": "terminal", "delete": "delete"}  # purpose kind -> 
 
 
 def step_up_redirect(provider: SsoProvider, console_url: str, settings: Settings, purpose: dict,
-                     device_id: str) -> RedirectResponse:
+                     device_id: str, username: str = "") -> RedirectResponse:
     """Send a signed-in user back to the provider to sign in again (ForceAuthn: its MFA runs again) to
     approve something; the answer arrives at sso_acs with this purpose. Raises sso.SsoError."""
-    url, nonce = sso.login_redirect(provider, console_url, force_authn=True, purpose=purpose)
+    url, nonce = sso.login_redirect(provider, console_url, force_authn=True, purpose=purpose, username=username)
     response = RedirectResponse(url, status_code=303)
     cookie = dict(max_age=sso.REQUEST_TTL, path="/sso/", httponly=True, secure=settings.secure_cookies,
                   samesite="none" if settings.secure_cookies else "lax")
@@ -141,7 +142,14 @@ def sso_acs(
     destination = complete_login(request, db, user, method=f"sso:{provider.name}").headers["location"]
     request.session["auth"] = "sso"
     request.session["sso_provider"] = provider.id
-    return _continue(destination, request)
+    response = _continue(destination, request)
+    if provider.kind == "entra":
+        # The name ID is the username, where the email address differs.
+        username = identity.name_id if "@" in identity.name_id else identity.email
+        request.session["sso_username"] = username
+        response.set_cookie(sso.USERNAME_COOKIE, username, max_age=sso.USERNAME_COOKIE_AGE, path="/sso/",
+                            httponly=True, secure=settings.secure_cookies, samesite="lax")
+    return response
 
 
 def _step_up_continue(target: str, data: dict, request: Request) -> HTMLResponse:

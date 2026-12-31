@@ -44,6 +44,10 @@ CLOCK_SKEW = timedelta(minutes=3)
 REQUEST_TTL = 600  # seconds to complete a sign-in at the provider
 MAX_RESPONSE = 512 * 1024
 NONCE_COOKIE = "csfm_sso"
+# Who last signed in with Entra on this browser (path /sso/), to fill in the username next time. Grants
+# nothing; kept at sign-out.
+USERNAME_COOKIE = "csfm_sso_username"
+USERNAME_COOKIE_AGE = 180 * 86400
 
 # Setup defaults and help per kind of provider.
 KINDS: dict[str, dict[str, str]] = {
@@ -146,10 +150,10 @@ def _expire() -> None:
 
 
 def login_redirect(provider: SsoProvider, console_url: str, force_authn: bool = False,
-                   purpose: dict[str, Any] | None = None) -> tuple[str, str]:
+                   purpose: dict[str, Any] | None = None, username: str = "") -> tuple[str, str]:
     """(URL to send the browser to, nonce to set as the NONCE_COOKIE). force_authn asks the provider to sign
     the user in again (and run its MFA) instead of reusing its own session; purpose comes back with the
-    response (validate_response), e.g. to approve a terminal session."""
+    response (validate_response), e.g. to approve a terminal session. username fills in Entra's sign-in page."""
     if not provider.idp_sso_url:
         raise SsoError("The provider has no sign-in URL configured")
     request_id = "_" + secrets.token_hex(20)
@@ -169,7 +173,10 @@ def login_redirect(provider: SsoProvider, console_url: str, force_authn: bool = 
         _expire()
         _pending[request_id] = _Pending(provider.id, nonce, time.monotonic(), purpose)
     sep = "&" if "?" in provider.idp_sso_url else "?"
-    return provider.idp_sso_url + sep + urlencode({"SAMLRequest": encoded}), nonce
+    params = {"SAMLRequest": encoded}
+    if username and provider.kind == "entra":
+        params["login_hint"] = username  # Entra takes the username here, not as a SAML Subject
+    return provider.idp_sso_url + sep + urlencode(params), nonce
 
 
 def _xml_attr(value: str) -> str:
